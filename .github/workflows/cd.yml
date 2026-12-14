@@ -1,36 +1,14 @@
 name: CD
 
+# Deploy automatique quand un commit arrive sur master (merge de dev via PR).
+# Pas de tag : le tag n'apporte rien tant qu'on n'a pas de release a documenter.
 on:
   push:
-    tags:
-      - "v*"
+    branches: [master]
   workflow_dispatch:
 
 jobs:
-  # Refuse de deployer un commit qui n'est pas sur master (meme garde que PauseBaby)
-  guard:
-    runs-on: ubuntu-latest
-    outputs:
-      allowed: ${{ steps.check.outputs.allowed }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - name: Only deploy commits from master
-        id: check
-        run: |
-          git fetch origin master
-          if git merge-base --is-ancestor "$GITHUB_SHA" origin/master; then
-            echo "allowed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "allowed=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Commit $GITHUB_SHA is not on master - deployment skipped"
-          fi
-
   build-and-push:
-    needs: guard
-    if: needs.guard.outputs.allowed == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -44,7 +22,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # Image taguée :latest + la version du tag git -> rollback possible
+      # :latest = ce que le compose va puller ; :<sha> = historique pour rollback
       - name: Build & push API
         uses: docker/build-push-action@v7
         with:
@@ -53,7 +31,7 @@ jobs:
           push: true
           tags: |
             ghcr.io/pierrecahuzac/r6tracker/api:latest
-            ghcr.io/pierrecahuzac/r6tracker/api:${{ github.ref_name }}
+            ghcr.io/pierrecahuzac/r6tracker/api:${{ github.sha }}
 
   deploy:
     needs: build-and-push
@@ -68,6 +46,10 @@ jobs:
           script: |
             set -e
             cd /srv/r6tracker
+            # sync les fichiers du repo (compose inclus) avec master
+            git fetch origin
+            git checkout master
+            git pull --ff-only
             # Hygiene disque (le VPS a deja ete rempli une fois par les images)
             docker image prune -af
             docker builder prune -af
