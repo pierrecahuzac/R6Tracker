@@ -1,0 +1,14 @@
+# Environnements
+.env
+.env.prod
+*.local
+
+# Dépendances & build
+node_modules/
+dist/
+*.log
+npm-debug.log*
+
+# Divers
+.DS_Store
+.idea/
