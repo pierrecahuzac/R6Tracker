@@ -1,0 +1,21 @@
+# r6tracker.caddy — Site R6Tracker pour le Caddy du VPS
+#
+# Installation (une seule fois) :
+#   1. Copier ce fichier sur le VPS :
+#        scp caddy/r6tracker.caddy root@45.90.160.147:/srv/caddy/sites/
+#   2. L'import /etc/caddy/sites/*.caddy est DANS deja le Caddyfile principal
+#      (ajoute pour PauseBaby) — rien a changer ailleurs.
+#   3. Valider puis recharger :
+#        docker exec caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+#        docker exec caddy caddy reload  --config /etc/caddy/Caddyfile --adapter caddyfile
+#
+# DNS requis (registre partagetacollection.eu, via Cloudflare) :
+#   api-r6tracker   A    45.90.160.147
+
+api-r6tracker.partagetacollection.eu {
+	reverse_proxy api_r6tracker:6000 {
+		header_up Host {http.request.host}
+		header_up X-Real-IP {remote_ip}
+		header_up X-Forwarded-Proto https
+	}
+}

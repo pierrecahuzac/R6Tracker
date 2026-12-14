@@ -1,0 +1,64 @@
+# docker-compose.vps.yml — PRODUCTION R6Tracker sur le VPS (reverse proxy Caddy partage)
+#
+# Usage, depuis /srv/r6tracker sur le VPS :
+#   docker compose -f docker-compose.vps.yml up -d
+#
+# Conventions du VPS (cf. DEPLOY_VPS.md, identiques a PauseBaby/Vinyls Addict) :
+#   - aucun port publie sur 0.0.0.0 : tout passe par Caddy
+#   - conteneurs sur le reseau externe vinyls_addict_default (reseau du Caddy)
+#   - pas de montage de sources : l'image est construite par la CI (ghcr.io)
+#     ou par `up --build` en secours
+#   - noms de conteneurs inchanges vs prod locale -> le .env.prod (DATABASE_URL
+#     hote db_r6Tracker_prod) fonctionne sans aucune edition
+#
+# Base postgres:15-alpine : meme version que la prod locale -> le pg_dump
+# se restaure tel quel.
+
+services:
+  api_r6tracker:
+    container_name: api_r6tracker
+    image: ghcr.io/pierrecahuzac/r6tracker/api:latest
+    build:
+      context: ./api
+      dockerfile: Dockerfile.prod
+    env_file:
+      - ./api/.env.prod
+    restart: unless-stopped
+    depends_on:
+      db_r6Tracker_prod:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:6000/api/test >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    networks:
+      - default
+
+  db_r6Tracker_prod:
+    container_name: db_r6Tracker_prod
+    image: postgres:15-alpine
+    restart: always
+    env_file:
+      - ./api/.env.prod
+    volumes:
+      - r6_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # $${...} : evalue DANS le conteneur (les vars viennent de env_file)
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-R6Tracker} -d $${POSTGRES_DB:-r6Tracker_prod}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - default
+
+# Reseau externe = celui du Caddy (projet vinyls_addict). Aucune modification
+# du compose de Vinyls Addict n'est necessaire.
+networks:
+  default:
+    name: ${PROXY_NETWORK:-vinyls_addict_default}
+    external: true
+
+volumes:
+  r6_pgdata:
